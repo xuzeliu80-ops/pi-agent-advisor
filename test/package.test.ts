@@ -5,13 +5,55 @@ import { readFile } from 'node:fs/promises';
 interface PackageJson {
   bin?: Record<string, string>;
   files?: string[];
+  keywords?: string[];
+  pi?: {
+    extensions?: string[];
+    skills?: string[];
+    prompts?: string[];
+  };
   scripts?: Record<string, string>;
 }
 
-test('package metadata supports npm link/install usage', async () => {
-  const pkg = JSON.parse(await readFile('package.json', 'utf8')) as PackageJson;
+async function readText(path: string): Promise<string> {
+  return readFile(path, 'utf8');
+}
+
+test('package metadata supports npm link/install and pi package usage', async () => {
+  const pkg = JSON.parse(await readText('package.json')) as PackageJson;
 
   assert.equal(pkg.bin?.advisor, 'dist/src/cli.js');
   assert.equal(pkg.scripts?.prepare, 'npm run build');
-  assert.deepEqual(pkg.files, ['dist/src', 'README.md', 'package.json']);
+  assert.deepEqual(pkg.files, ['dist/src', 'pi', 'README.md', 'package.json']);
+  assert.ok(pkg.keywords?.includes('pi-package'));
+  assert.deepEqual(pkg.pi?.extensions, ['./pi/extensions']);
+  assert.deepEqual(pkg.pi?.skills, ['./pi/skills']);
+  assert.deepEqual(pkg.pi?.prompts, ['./pi/prompts']);
+});
+
+test('pi package resources describe the advisor workflow', async () => {
+  const skill = await readText('pi/skills/advisor-runner/SKILL.md');
+  assert.match(skill, /^---\nname: advisor-runner\n/m);
+  assert.match(skill, /description: .*stage-gated/m);
+  assert.match(skill, /advisor init/);
+  assert.match(skill, /advisor merge/);
+  assert.match(skill, /do not git commit/i);
+
+  const advisorPrompt = await readText('pi/prompts/advisor.md');
+  assert.match(advisorPrompt, /^---\ndescription: Start an advisor-runner stage-gated workflow/m);
+  assert.match(advisorPrompt, /\$ARGUMENTS/);
+  assert.match(advisorPrompt, /advisor plan/);
+
+  const stagePrompt = await readText('pi/prompts/advisor-stage.md');
+  assert.match(stagePrompt, /^---\ndescription: Execute the current advisor-runner stage/m);
+  assert.match(stagePrompt, /executor-prompt\.md/);
+  assert.match(stagePrompt, /STAGE_RESULT\.md/);
+});
+
+test('pi advisor extension provides command, context, and guardrails', async () => {
+  const extension = await readText('pi/extensions/advisor/index.ts');
+  assert.match(extension, /registerCommand\("advisor"/);
+  assert.match(extension, /before_agent_start/);
+  assert.match(extension, /tool_call/);
+  assert.match(extension, /git\s+(?:push|commit)/);
+  assert.match(extension, /executor-prompt\.md/);
 });

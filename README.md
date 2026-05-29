@@ -24,6 +24,37 @@ npm run build
 npm test
 ```
 
+## Use as a Pi package
+
+This repository is also a Pi package. It exposes:
+
+- a Pi extension with `/advisor` command and executor-worktree guardrails;
+- an `advisor-runner` skill that teaches Pi when to use the stage-gated workflow;
+- `/advisor` and `/advisor-stage` prompt templates for starting a task or executing a stage.
+
+Install from a local checkout while developing:
+
+```bash
+pi install ./path/to/advisor-runner
+```
+
+Or install project-locally so a repository can share the package with teammates:
+
+```bash
+pi install -l ./path/to/advisor-runner
+```
+
+After installation, use Pi commands such as:
+
+```text
+/advisor init
+/advisor plan "修复 xxx bug，并补充测试"
+/advisor status
+/advisor next
+```
+
+When Pi is opened inside an advisor-generated worktree containing `executor-prompt.md`, the extension injects stage context and blocks `git commit` / `git push` from that executor session.
+
 During development you can run the CLI with:
 
 ```bash
