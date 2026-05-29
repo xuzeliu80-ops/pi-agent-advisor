@@ -14,12 +14,15 @@ export interface InitConfigOptions {
   maxChangedFiles?: number;
 }
 
+export const DEFAULT_EXECUTOR_MODEL = 'openai-codex/gpt-5.4-mini';
+export const DEFAULT_ADVISOR_MODEL = 'openai-codex/gpt-5.5';
+
 export const defaultConfig = (baseBranch: string): AdvisorConfig => ({
   baseBranch,
   worktreeRoot: '../.advisor-worktrees',
   testCommand: '',
-  executorModelName: 'cheap-executor',
-  advisorModelName: 'strong-advisor',
+  executorModelName: DEFAULT_EXECUTOR_MODEL,
+  advisorModelName: DEFAULT_ADVISOR_MODEL,
   maxDiffLines: 600,
   maxChangedFiles: 8,
 });

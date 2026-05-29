@@ -9,6 +9,8 @@ User task:
 ${task}
 
 Repository base branch: ${config.baseBranch}
+Recommended advisor model in Pi Agent: ${config.advisorModelName}
+Recommended executor model in Pi Agent: ${config.executorModelName}
 
 Create a structured plan.json that splits the task into reviewable, testable, independently reversible stages.
 Do not make stages too tiny, and do not make them too large. Each stage should be a coherent unit that can be implemented, tested, reviewed, and rolled back independently.
@@ -61,6 +63,8 @@ ${task}
 
 Current stage objective:
 ${stage.objective}
+
+Recommended Pi Agent executor model: ${config.executorModelName}
 
 Allowed files:
 ${formatList(stage.allowedFiles)}

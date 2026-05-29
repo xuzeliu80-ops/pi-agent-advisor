@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 interface PackageJson {
   bin?: Record<string, string>;
@@ -38,10 +38,15 @@ test('pi package resources describe the advisor workflow', async () => {
   assert.match(skill, /advisor merge/);
   assert.match(skill, /do not git commit/i);
 
-  const advisorPrompt = await readText('pi/prompts/advisor.md');
+  const promptFiles = await readdir('pi/prompts');
+  assert.ok(!promptFiles.includes('advisor.md'), 'advisor.md would be shadowed by the /advisor extension command');
+  assert.ok(promptFiles.includes('advisor-task.md'));
+
+  const advisorPrompt = await readText('pi/prompts/advisor-task.md');
   assert.match(advisorPrompt, /^---\ndescription: Start an advisor-runner stage-gated workflow/m);
   assert.match(advisorPrompt, /\$ARGUMENTS/);
   assert.match(advisorPrompt, /advisor plan/);
+  assert.match(advisorPrompt, /openai-codex\/gpt-5\.5/);
 
   const stagePrompt = await readText('pi/prompts/advisor-stage.md');
   assert.match(stagePrompt, /^---\ndescription: Execute the current advisor-runner stage/m);
@@ -56,4 +61,9 @@ test('pi advisor extension provides command, context, and guardrails', async () 
   assert.match(extension, /tool_call/);
   assert.match(extension, /git\s+(?:push|commit)/);
   assert.match(extension, /executor-prompt\.md/);
+  assert.match(extension, /openai-codex\/gpt-5\.5/);
+  assert.match(extension, /openai-codex\/gpt-5\.4-mini/);
+  assert.match(extension, /setModel/);
+  assert.match(extension, /modelRegistry\.find/);
+  assert.match(extension, /setEditorText/);
 });

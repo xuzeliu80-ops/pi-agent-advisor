@@ -62,8 +62,10 @@ async function main(argv: string[]): Promise<void> {
 async function cmdInit(root: string, args: string[]): Promise<void> {
   const force = args.includes('--force');
   const baseArg = readOption(args, '--base-branch');
+  const executorModelName = readOption(args, '--executor-model');
+  const advisorModelName = readOption(args, '--advisor-model');
   const baseBranch = baseArg ?? await detectBaseBranch(root);
-  const config = await initConfig(root, { baseBranch, force });
+  const config = await initConfig(root, { baseBranch, force, executorModelName, advisorModelName });
   console.log(`Initialized .advisor/config.json with baseBranch=${config.baseBranch}`);
 }
 
@@ -208,7 +210,7 @@ function printHelp(): void {
   console.log(`advisor-runner MVP
 
 Usage:
-  advisor init [--force] [--base-branch <branch>]
+  advisor init [--force] [--base-branch <branch>] [--executor-model <provider/model>] [--advisor-model <provider/model>]
   advisor plan "<task>"
   advisor plan --from-file <plan.json>
   advisor load-plan <path>

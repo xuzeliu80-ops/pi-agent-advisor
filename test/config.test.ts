@@ -16,7 +16,8 @@ test('initConfig writes default config and stages directory without overwriting'
 
     assert.equal(config.baseBranch, 'dev');
     assert.equal(config.worktreeRoot, '../.advisor-worktrees');
-    assert.equal(config.executorModelName, 'cheap-executor');
+    assert.equal(config.executorModelName, 'openai-codex/gpt-5.4-mini');
+    assert.equal(config.advisorModelName, 'openai-codex/gpt-5.5');
 
     const loaded = await loadConfig(root);
     assert.deepEqual(loaded, config);
@@ -39,6 +40,26 @@ test('initConfig force overwrites existing config', async () => {
     await initConfig(root, { baseBranch: 'dev' });
     const forced = await initConfig(root, { baseBranch: 'main', force: true });
     assert.equal(forced.baseBranch, 'main');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('initConfig accepts pi model overrides for advisor and executor', async () => {
+  const root = await tempRepo();
+  try {
+    const config = await initConfig(root, {
+      baseBranch: 'main',
+      executorModelName: 'openai-codex/gpt-5.4-mini',
+      advisorModelName: 'openai-codex/gpt-5.5',
+    });
+
+    assert.equal(config.executorModelName, 'openai-codex/gpt-5.4-mini');
+    assert.equal(config.advisorModelName, 'openai-codex/gpt-5.5');
+
+    const raw = await readFile(path.join(root, '.advisor', 'config.json'), 'utf8');
+    assert.match(raw, /"executorModelName": "openai-codex\/gpt-5\.4-mini"/);
+    assert.match(raw, /"advisorModelName": "openai-codex\/gpt-5\.5"/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

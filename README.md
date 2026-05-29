@@ -53,7 +53,14 @@ After installation, use Pi commands such as:
 /advisor next
 ```
 
-When Pi is opened inside an advisor-generated worktree containing `executor-prompt.md`, the extension injects stage context and blocks `git commit` / `git push` from that executor session.
+Model defaults are tuned for Pi Agent's OpenAI subscription-backed provider:
+
+- advisor/planner/reviewer: `openai-codex/gpt-5.5`
+- day-to-day executor: `openai-codex/gpt-5.4-mini`
+
+`/advisor plan ...` and `/advisor review ...` switch to the advisor model and place the generated prompt in the editor. When Pi is opened inside an advisor-generated worktree containing `executor-prompt.md`, the extension switches to the executor model, injects stage context, and blocks `git commit` / `git push` from that executor session.
+
+The extension owns the `/advisor` command name. The natural-language startup prompt is available as `/advisor-task` to avoid a Pi command/template name collision.
 
 During development you can run the CLI with:
 
@@ -142,7 +149,7 @@ advisor next
 ## Commands
 
 ```text
-advisor init [--force] [--base-branch <branch>]
+advisor init [--force] [--base-branch <branch>] [--executor-model <provider/model>] [--advisor-model <provider/model>]
 advisor plan "<task>"
 advisor plan --from-file <plan.json>
 advisor load-plan <path>

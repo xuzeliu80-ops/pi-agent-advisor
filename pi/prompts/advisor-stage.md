@@ -3,6 +3,8 @@ description: Execute the current advisor-runner stage
 ---
 请执行当前 advisor-runner stage。
 
+模型要求：使用 Pi Agent 中的 `openai-codex/gpt-5.4-mini` 作为 executor。advisor-runner 扩展在检测到 `executor-prompt.md` 时会自动尝试切换到该模型。
+
 步骤：
 1. 读取当前目录下的 `executor-prompt.md`。
 2. 只完成该文件指定的当前 stage objective。

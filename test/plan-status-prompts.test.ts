@@ -12,8 +12,8 @@ const config: AdvisorConfig = {
   baseBranch: 'main',
   worktreeRoot: '../.advisor-worktrees',
   testCommand: '',
-  executorModelName: 'cheap-executor',
-  advisorModelName: 'strong-advisor',
+  executorModelName: 'openai-codex/gpt-5.4-mini',
+  advisorModelName: 'openai-codex/gpt-5.5',
   maxDiffLines: 600,
   maxChangedFiles: 8,
 };
