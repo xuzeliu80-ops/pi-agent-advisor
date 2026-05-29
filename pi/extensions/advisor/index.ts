@@ -6,6 +6,7 @@ interface AdvisorExtensionAPI {
   exec(command: string, args: string[], options?: { cwd?: string; signal?: AbortSignal; timeout?: number }): Promise<{ stdout?: string; stderr?: string; code?: number }>;
   on(event: string, handler: (event: any, ctx: any) => unknown): void;
   registerCommand(name: string, options: { description: string; handler: (args: string, ctx: any) => Promise<void> }): void;
+  sendUserMessage(content: string, options?: { deliverAs?: "steer" | "followUp" | "nextTurn" }): void;
   setModel(model: unknown): Promise<boolean> | boolean;
 }
 
@@ -20,6 +21,10 @@ const EXECUTOR_PROMPT = "executor-prompt.md";
 const ADVISOR_CONFIG = path.join(".advisor", "config.json");
 const BLOCKED_EXECUTOR_GIT = /git\s+(?:push|commit)\b/;
 const ADVISOR_INTENT = /\b(advisor|plan-prompt|review-prompt|plan\.json|review\.json|load-plan|apply-review)\b|规划|审查|复审|计划/iu;
+const NATURAL_AUTO_INTENT = /(?:用|使用|启用|进入).{0,12}advisor|advisor\s*(?:模式|mode)|advisor-runner\s*(?:模式|mode)/iu;
+const QUESTION_INTENT = /(?:怎么|如何|怎样|什么是|说明|介绍|帮助|help|usage|how\s+to|what\s+is)/iu;
+const CLI_COMMANDS = new Set(["init", "plan", "load-plan", "start", "collect", "review", "apply-review", "merge", "status", "next", "--help", "-h"]);
+const AUTO_COMMANDS = new Set(["auto", "task", "run"]);
 
 function packageRoot(): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -137,11 +142,58 @@ async function primeAdvisorPrompt(pi: AdvisorExtensionAPI, ctx: any, args: strin
   return "Generated advisor prompt is ready; open the prompt file shown above and send it with the advisor model.";
 }
 
+function autonomousTaskFromArgs(args: string[]): string | undefined {
+  if (args.length === 0) return undefined;
+  if (AUTO_COMMANDS.has(args[0])) return args.slice(1).join(" ").trim();
+  if (!CLI_COMMANDS.has(args[0])) return args.join(" ").trim();
+  return undefined;
+}
+
+function generateAutonomousPrompt(task: string): string {
+  return `请进入 advisor-runner autonomous mode，自动完成下面任务，不要让我手动复制 plan/review prompt 或反复输入 advisor 命令。
+
+任务：
+${task}
+
+执行规则：
+1. 使用 bash/read/edit/write 等工具自行运行 advisor CLI 和修改文件；优先用 \`advisor status\` / \`advisor next\` 判断是否已有进度并从中断处恢复。
+2. 如果当前仓库还没有 \`.advisor/config.json\`，先运行 \`advisor init\`。
+3. 如果还没有 \`.advisor/plan.json\`，直接根据任务编写一个简洁、可审查、可回滚的 \`plan.json\`，然后运行 \`advisor load-plan ./plan.json\`。不要要求用户把 prompt 发给另一个模型。
+4. 对每个 stage：运行 \`advisor start <stage-id>\`，进入生成的 worktree，读取 \`executor-prompt.md\`，只完成当前 stage objective，遵守 allowedFiles/forbiddenFiles，不做顺手重构。
+5. stage 完成后写入或更新 \`STAGE_RESULT.md\`，运行要求的 checks；不要在 executor worktree 中 git commit 或 git push。
+6. 回到主仓库运行 \`advisor collect <stage-id>\`，再进行只读审查。请你自己基于 diff/result/test log 写出 \`review.json\`，运行 \`advisor apply-review <stage-id> ./review.json\`。
+7. 如果 NEEDS_FIX，只修 blocking issues 并重复 collect/review/apply-review；如果 PASS，运行 \`advisor merge <stage-id> --cleanup\`；如果需要 REPLAN 或遇到高风险，停下来说明原因。
+8. 全程禁止 git push。遇到 merge conflict、凭证/权限问题、需求歧义会导致错误实现时，再向用户提问。
+
+现在开始执行。`;
+}
+
+async function launchAutonomousMode(pi: AdvisorExtensionAPI, ctx: any, task: string): Promise<void> {
+  await setRoleModel(pi, ctx, "advisor");
+  await ctx.waitForIdle?.();
+  pi.sendUserMessage(generateAutonomousPrompt(task));
+  ctx.ui?.notify?.("Advisor autonomous mode started. I will run the stage-gated workflow from here.", "info");
+}
+
+function shouldRouteNaturalInputToAutonomousMode(text: string): boolean {
+  return NATURAL_AUTO_INTENT.test(text) && !QUESTION_INTENT.test(text);
+}
+
 export default function advisorExtension(pi: AdvisorExtensionAPI) {
   pi.registerCommand("advisor", {
-    description: "Run advisor-runner commands; plan/review switch to advisor model and stage worktrees switch to executor model",
+    description: "Run advisor-runner commands, or use /advisor <task> to let Pi drive the workflow automatically",
     handler: async (args, ctx) => {
       const parsed = splitArgs(args.trim());
+      const autonomousTask = autonomousTaskFromArgs(parsed);
+      if (autonomousTask !== undefined) {
+        if (!autonomousTask) {
+          ctx.ui?.notify?.("Usage: /advisor <task> or /advisor auto <task>", "warning");
+          return;
+        }
+        await launchAutonomousMode(pi, ctx, autonomousTask);
+        return;
+      }
+
       const commands = parsed.length > 0 ? [parsed] : [["status"], ["next"]];
       const outputs: string[] = [];
 
@@ -154,6 +206,15 @@ export default function advisorExtension(pi: AdvisorExtensionAPI) {
 
       ctx.ui.notify(outputs.join("\n\n"), "info");
     },
+  });
+
+  pi.on("input", async (event, ctx) => {
+    if (event.source === "extension") return { action: "continue" };
+    const text = String(event.text ?? "").trim();
+    if (!shouldRouteNaturalInputToAutonomousMode(text)) return { action: "continue" };
+
+    await setRoleModel(pi, ctx, "advisor");
+    return { action: "transform", text: generateAutonomousPrompt(text) };
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
