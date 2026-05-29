@@ -1,0 +1,370 @@
+你是一个资深 TypeScript/Node.js 工程师。请在当前仓库中实现一个 MVP 级别的「stage-gated coding agent orchestrator」，暂名为 advisor-runner。
+
+目标：
+构建一个命令行工具，用来编排“低成本执行模型 + 高智能规划/审查模型”的阶段式代码修改流程。它不需要真正调用不同模型，只需要把对应 prompt 生成到文件中，并提供清晰的 CLI 工作流。后续我会把这些 prompt 复制给 Pi Agent 或其他模型执行。
+
+核心思想：
+1. 开始任务前，由高智能模型生成结构化 plan.json。
+2. 每个 stage 都在独立 Git worktree / branch 中执行。
+3. 低成本 executor 只负责当前 stage 的代码修改。
+4. stage 完成后生成 diff、测试日志、阶段总结。
+5. 高智能 advisor 只读审查当前 stage 的 diff 和上下文。
+6. advisor 输出 PASS / NEEDS_FIX / REPLAN / ABORT。
+7. PASS 后才允许 squash merge 到主分支。
+8. NEEDS_FIX 时把 advisor 反馈转成 executor fix prompt。
+9. REPLAN 时生成 replan prompt。
+10. 所有阶段状态写入 .advisor/ 目录，保证可恢复、可复盘。
+
+请优先实现一个可用 MVP，不要做复杂 UI、Web dashboard、并行 agent、远程 CI、PR 集成、MCP、数据库、复杂权限系统。只做本地 CLI + 文件状态 + Git worktree 编排。
+
+技术要求：
+- 使用 TypeScript + Node.js。
+- 如果项目已有包管理器、构建方式、代码风格，请遵循现有项目。
+- 如果当前仓库没有 CLI 框架，可以使用 Node.js 原生能力实现，尽量少加依赖。
+- 如果需要依赖，优先选择轻量、稳定的包，例如 commander、execa、fs-extra、zod。不要引入重型框架。
+- 代码结构要清晰，可测试，可继续扩展。
+- 不要破坏当前项目已有功能。
+- 所有命令都应有明确错误提示。
+- 对 Git 操作要谨慎，禁止自动 git push，禁止删除用户分支。
+
+建议目录结构：
+
+.advisor/
+  config.json
+  plan.json
+  repo-summary.md
+  stages/
+    stage-001/
+      stage.json
+      executor-prompt.md
+      fix-prompt.md
+      review-prompt.md
+      replan-prompt.md
+      result.md
+      diff.patch
+      test.log
+      review.md
+      status.json
+
+src/
+  cli.ts
+  advisor/
+    config.ts
+    git.ts
+    plan.ts
+    stage.ts
+    prompts.ts
+    checks.ts
+    status.ts
+    merge.ts
+    types.ts
+
+如果当前项目不是 TypeScript 项目，请根据项目实际结构调整，但保持功能一致。
+
+需要实现的 CLI 命令：
+
+1. advisor init
+
+作用：
+初始化 .advisor/config.json。
+
+配置内容至少包括：
+{
+  "baseBranch": "main",
+  "worktreeRoot": "../.advisor-worktrees",
+  "testCommand": "",
+  "executorModelName": "cheap-executor",
+  "advisorModelName": "strong-advisor",
+  "maxDiffLines": 600,
+  "maxChangedFiles": 8
+}
+
+要求：
+- 如果当前仓库默认分支不是 main，可以自动检测当前分支作为 baseBranch。
+- 如果 .advisor/config.json 已存在，不要覆盖，除非用户加 --force。
+- 创建 .advisor/stages 目录。
+
+2. advisor plan "<task>"
+
+作用：
+为高智能模型生成规划 prompt，不直接调用模型。
+
+输出：
+.advisor/plan-prompt.md
+
+prompt 内容要求：
+让高智能模型基于用户任务，把任务拆成结构化 plan.json。
+plan.json 格式如下：
+
+{
+  "task": "用户任务",
+  "baseBranch": "main",
+  "globalConstraints": [
+    "不要引入不必要的新依赖",
+    "不要做和任务无关的重构",
+    "每个 stage 必须可独立审查和回滚"
+  ],
+  "stages": [
+    {
+      "id": "stage-001",
+      "title": "简短标题",
+      "objective": "当前阶段目标",
+      "allowedFiles": ["src/**", "tests/**"],
+      "forbiddenFiles": ["package-lock.json"],
+      "checks": ["npm test"],
+      "reviewLevel": "normal",
+      "maxDiffLines": 600,
+      "maxChangedFiles": 8
+    }
+  ]
+}
+
+要求：
+- advisor plan 命令不需要生成真实 plan.json，只生成 plan-prompt.md。
+- 但如果用户传入 --from-file path，可以读取已有 plan.json 并保存到 .advisor/plan.json。
+- plan prompt 里要明确要求高智能模型只输出 JSON，不要输出解释文字。
+- plan prompt 里要提醒 stage 不要切得太碎，也不要太大；每个 stage 应该是一个可测试、可回滚、可 review 的功能单元。
+
+3. advisor load-plan <path>
+
+作用：
+把高智能模型生成的 plan.json 导入 .advisor/plan.json。
+
+要求：
+- 校验 JSON 结构。
+- 为每个 stage 创建 .advisor/stages/<stage-id>/stage.json。
+- 初始化 status.json：
+{
+  "stageId": "stage-001",
+  "status": "PENDING",
+  "attempts": 0,
+  "branch": "advisor/stage-001",
+  "worktreePath": "...",
+  "lastDecision": null
+}
+
+4. advisor start <stage-id>
+
+作用：
+为某个 stage 创建 Git branch 和 Git worktree，并生成 executor-prompt.md。
+
+流程：
+- 读取 .advisor/config.json 和 .advisor/plan.json。
+- 确认当前 git working tree 是干净的；如果不干净，报错并要求用户先 commit/stash。
+- 基于 baseBranch 创建分支 advisor/<stage-id>。
+- 在 worktreeRoot 下创建对应 worktree。
+- 生成 .advisor/stages/<stage-id>/executor-prompt.md。
+
+executor-prompt.md 内容要求：
+- 告诉低成本 executor：只执行当前 stage。
+- 明确 objective。
+- 明确 allowedFiles 和 forbiddenFiles。
+- 明确不要做顺手重构。
+- 明确不要修改 stage 范围外文件。
+- 明确完成后需要运行 checks。
+- 明确完成后需要生成 STAGE_RESULT.md，内容包括：
+  - Objective
+  - Changed Files
+  - What Changed
+  - Checks Run
+  - Known Risks
+  - Questions for Advisor
+- 明确如果无法完成，不要胡乱扩大范围，而是写出 blockers。
+- 提醒 executor 不要 git commit，不要 git push。
+
+5. advisor collect <stage-id>
+
+作用：
+在 stage 执行后收集结果。
+
+流程：
+- 进入 stage worktree。
+- 运行 git status。
+- 生成 git diff baseBranch...HEAD 到 .advisor/stages/<stage-id>/diff.patch。
+- 如果配置里有 testCommand 或 stage.checks，运行检查命令，把输出写入 test.log。
+- 统计 changed files 和 diff lines。
+- 如果超出 maxChangedFiles 或 maxDiffLines，在 status.json 标记为 NEEDS_REVIEW_ATTENTION。
+- 如果 worktree 里存在 STAGE_RESULT.md，复制到 .advisor/stages/<stage-id>/result.md。
+- 如果不存在，生成一个占位 result.md，说明缺失。
+
+要求：
+- collect 不自动判定 PASS。
+- collect 不自动 merge。
+- collect 可以多次运行，覆盖 diff.patch 和 test.log。
+
+6. advisor review <stage-id>
+
+作用：
+生成高智能 advisor 的只读 review prompt，不直接调用模型。
+
+输出：
+.advisor/stages/<stage-id>/review-prompt.md
+
+review-prompt.md 内容要求：
+把以下信息组织成审查包：
+- 当前 stage 的 objective。
+- allowedFiles / forbiddenFiles。
+- checks。
+- result.md。
+- diff.patch。
+- test.log。
+- changed files 统计。
+- diff lines 统计。
+
+要求 advisor 按以下 JSON 格式输出到 review.md：
+
+{
+  "decision": "PASS | NEEDS_FIX | REPLAN | ABORT",
+  "summary": "一句话总结",
+  "blockingIssues": [
+    {
+      "severity": "high | medium | low",
+      "file": "相关文件，可为空",
+      "issue": "问题描述",
+      "requiredFix": "必须怎么修"
+    }
+  ],
+  "nonBlockingSuggestions": [
+    "建议，但不阻塞合并"
+  ],
+  "nextAction": "下一步应该做什么"
+}
+
+review prompt 必须强调：
+- advisor 是只读审查者，不要重写完整代码。
+- 不要提出和 stage 目标无关的大范围重构。
+- 如果 diff 越界修改 forbiddenFiles，应判定 NEEDS_FIX 或 ABORT。
+- 如果测试失败，应判定 NEEDS_FIX，除非失败与本 stage 无关且有充分理由。
+- 如果当前 stage 暴露出原计划错误，应判定 REPLAN。
+- 如果存在高风险破坏，应判定 ABORT。
+- PASS 只能在目标完成、测试合理、无明显阻塞问题时给出。
+
+7. advisor apply-review <stage-id> <review-file>
+
+作用：
+读取高智能模型输出的 review JSON，并更新状态。
+
+流程：
+- 校验 review JSON。
+- 保存到 .advisor/stages/<stage-id>/review.md。
+- 根据 decision 更新 status.json。
+- 如果 decision 是 NEEDS_FIX，生成 fix-prompt.md。
+- 如果 decision 是 REPLAN，生成 replan-prompt.md。
+- 如果 decision 是 PASS，标记为 READY_TO_MERGE。
+- 如果 decision 是 ABORT，标记为 ABORTED。
+
+fix-prompt.md 内容要求：
+- 面向低成本 executor。
+- 包含 blockingIssues。
+- 要求只修复 blocking issues，不要扩大改动范围。
+- 要求修复后重新运行 checks。
+- 要求更新 STAGE_RESULT.md。
+- 禁止 git commit / git push。
+
+replan-prompt.md 内容要求：
+- 面向高智能 planner。
+- 包含原 plan、当前 stage 目标、diff 摘要、review 结果。
+- 要求输出更新后的 plan.json。
+- 要求尽量保留已完成且已合并的 stage，不要无理由推翻全部计划。
+
+8. advisor merge <stage-id>
+
+作用：
+当 stage 状态为 READY_TO_MERGE 时，把 stage 分支 squash merge 到 baseBranch。
+
+流程：
+- 确认 status.json 是 READY_TO_MERGE。
+- 确认当前 baseBranch 工作区干净。
+- checkout baseBranch。
+- 执行 git merge --squash advisor/<stage-id>。
+- 生成 commit message：
+  "advisor: <stage-id> <stage title>"
+- commit。
+- 更新 status.json 为 MERGED。
+- 不要 git push。
+- 不要删除 worktree，除非用户使用 --cleanup。
+
+要求：
+- 如果发生 merge conflict，停止并提示用户手动处理。
+- 不要自动解决冲突。
+- 不要强制覆盖用户改动。
+
+9. advisor status
+
+作用：
+展示所有 stages 状态。
+
+输出内容：
+- stage id
+- title
+- status
+- branch
+- attempts
+- lastDecision
+- changed files count
+- diff lines count
+
+10. advisor next
+
+作用：
+找出下一个 PENDING stage，并提示用户下一步命令。
+
+如果没有 PENDING 但有 NEEDS_FIX，提示先处理 NEEDS_FIX。
+如果所有 stage 都 MERGED，提示任务完成。
+
+状态枚举：
+PENDING
+STARTED
+COLLECTED
+NEEDS_REVIEW_ATTENTION
+NEEDS_FIX
+REPLAN_REQUIRED
+READY_TO_MERGE
+MERGED
+ABORTED
+
+实现要求：
+- 所有文件写入都必须确保目录存在。
+- 所有 JSON 都要 pretty print。
+- 所有 Git 命令要封装在 git.ts。
+- 所有 prompt 生成放在 prompts.ts。
+- 所有状态读写放在 status.ts。
+- 所有类型定义放在 types.ts。
+- CLI 入口只负责解析命令，不堆业务逻辑。
+- 给关键函数写简单单元测试，如果当前项目已有测试框架就用现有框架；如果没有，不要为了 MVP 引入复杂测试框架，可以先保证代码结构可测。
+- README 或 docs 中补充一个最小使用流程。
+
+最小使用流程文档应包含：
+
+advisor init
+
+advisor plan "修复 xxx bug，并补充测试"
+
+然后用户把 .advisor/plan-prompt.md 给高智能模型，拿到 plan.json 后：
+
+advisor load-plan ./plan.json
+
+advisor start stage-001
+
+然后用户进入生成的 worktree，用 Pi Agent 或其他低成本 executor 执行：
+请按照 executor-prompt.md 完成当前 stage。
+
+完成后回到主仓库：
+
+advisor collect stage-001
+
+advisor review stage-001
+
+然后用户把 review-prompt.md 给高智能模型，拿到 review JSON 后保存为 review.json：
+
+advisor apply-review stage-001 ./review.json
+
+如果 READY_TO_MERGE：
+
+advisor merge stage-001
+
+然后：
+
+advisor next
+
+请先阅读当前仓库结构，判断项目技术栈和包管理器。然后给出实现计划。确认计划后，开始实现 MVP。实现时优先保证流程可靠，不要过度设计。
