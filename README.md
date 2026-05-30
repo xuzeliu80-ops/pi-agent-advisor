@@ -30,7 +30,7 @@ This repository is also a Pi package. It exposes:
 
 - a Pi extension with `/advisor` command and executor-worktree guardrails;
 - an `advisor-runner` skill that teaches Pi when to use the stage-gated workflow;
-- `/advisor` and `/advisor-stage` prompt templates for starting a task or executing a stage.
+- `/advisor-task` and `/advisor-stage` prompt templates for starting a task or executing a stage.
 
 Install from a local checkout while developing:
 
@@ -44,7 +44,13 @@ Or install project-locally so a repository can share the package with teammates:
 pi install -l ./path/to/advisor-runner
 ```
 
-After installation, use Pi commands such as:
+After installation, the simplest Pi workflow is one command:
+
+```text
+/advisor 修复 xxx bug，并补充测试
+```
+
+You can also say in natural language, for example `用 advisor 模式修复 xxx bug`. This starts advisor-runner autonomous mode: Pi initializes/resumes advisor state, writes/loads a plan, executes stages in worktrees, collects/reviews artifacts, applies review JSON, and merges PASS stages. Manual commands are still available:
 
 ```text
 /advisor init
@@ -58,7 +64,7 @@ Model defaults are tuned for Pi Agent's OpenAI subscription-backed provider:
 - advisor/planner/reviewer: `openai-codex/gpt-5.5`
 - day-to-day executor: `openai-codex/gpt-5.4-mini`
 
-`/advisor plan ...` and `/advisor review ...` switch to the advisor model and place the generated prompt in the editor. When Pi is opened inside an advisor-generated worktree containing `executor-prompt.md`, the extension switches to the executor model, injects stage context, and blocks `git commit` / `git push` from that executor session.
+`/advisor <task>`, `/advisor auto <task>`, or natural language containing advisor mode intent switches to the advisor model and asks Pi to drive the full stage-gated workflow. `/advisor plan ...` and `/advisor review ...` remain available for manual mode; they switch to the advisor model and place the generated prompt in the editor. When Pi is opened inside an advisor-generated worktree containing `executor-prompt.md`, the extension switches to the executor model, injects stage context, and blocks `git commit` / `git push` from that executor session.
 
 The extension owns the `/advisor` command name. The natural-language startup prompt is available as `/advisor-task` to avoid a Pi command/template name collision.
 
@@ -77,7 +83,13 @@ advisor --help
 
 ## Minimal workflow
 
-From the target Git repository:
+Autonomous Pi workflow from the target Git repository:
+
+```text
+/advisor 修复 xxx bug，并补充测试
+```
+
+Manual shell workflow from the target Git repository:
 
 ```bash
 advisor init

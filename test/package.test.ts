@@ -45,7 +45,7 @@ test('pi package resources describe the advisor workflow', async () => {
   const advisorPrompt = await readText('pi/prompts/advisor-task.md');
   assert.match(advisorPrompt, /^---\ndescription: Start an advisor-runner stage-gated workflow/m);
   assert.match(advisorPrompt, /\$ARGUMENTS/);
-  assert.match(advisorPrompt, /advisor plan/);
+  assert.match(advisorPrompt, /advisor auto/);
   assert.match(advisorPrompt, /openai-codex\/gpt-5\.5/);
 
   const stagePrompt = await readText('pi/prompts/advisor-stage.md');
@@ -58,6 +58,7 @@ test('pi advisor extension provides command, context, and guardrails', async () 
   const extension = await readText('pi/extensions/advisor/index.ts');
   assert.match(extension, /registerCommand\("advisor"/);
   assert.match(extension, /before_agent_start/);
+  assert.match(extension, /pi\.on\("input"/);
   assert.match(extension, /tool_call/);
   assert.match(extension, /git\s+(?:push|commit)/);
   assert.match(extension, /executor-prompt\.md/);
@@ -66,4 +67,6 @@ test('pi advisor extension provides command, context, and guardrails', async () 
   assert.match(extension, /setModel/);
   assert.match(extension, /modelRegistry\.find/);
   assert.match(extension, /setEditorText/);
+  assert.match(extension, /sendUserMessage/);
+  assert.match(extension, /autonomous mode/i);
 });

@@ -4,7 +4,7 @@ import type { AdvisorPlan, ReviewDecision, ReviewResult } from './types.js';
 import { findStage } from './plan.js';
 import { stageDir, writeJson } from './files.js';
 import { generateFixPrompt, generateReplanPrompt } from './prompts.js';
-import { checkout, commit, ensureCleanWorkingTree, removeWorktree, squashMerge } from './git.js';
+import { applyPatchToIndex, checkout, commit, ensureCleanWorkingTree, removeWorktree } from './git.js';
 import { loadStageStatus, updateStageStatus } from './status.js';
 
 export async function applyReview(root: string, plan: AdvisorPlan, stageId: string, reviewFile: string): Promise<ReviewResult> {
@@ -43,9 +43,15 @@ export async function mergeStage(root: string, plan: AdvisorPlan, stageId: strin
     throw new Error(`Stage ${stageId} is ${status.status}, not READY_TO_MERGE.`);
   }
 
+  const patchPath = path.join(stageDir(root, stageId), 'diff.patch');
+  const patch = await readFile(patchPath, 'utf8').catch(() => '');
+  if (!patch.trim()) {
+    throw new Error(`Stage ${stageId} has no collected diff to merge. Run advisor collect ${stageId} before merging.`);
+  }
+
   await ensureCleanWorkingTree(root);
   await checkout(root, plan.baseBranch);
-  await squashMerge(root, status.branch);
+  await applyPatchToIndex(root, patchPath);
   await commit(root, `advisor: ${stageId} ${stage.title}`);
   await updateStageStatus(root, stageId, { status: 'MERGED' });
 

@@ -132,6 +132,10 @@ export async function checkout(cwd: string, branch: string): Promise<void> {
   await git(cwd, ['checkout', branch]);
 }
 
+export async function applyPatchToIndex(root: string, patchPath: string): Promise<void> {
+  await git(root, ['apply', '--index', '--whitespace=nowarn', patchPath]);
+}
+
 export async function squashMerge(root: string, branch: string): Promise<void> {
   await git(root, ['merge', '--squash', branch]);
 }
@@ -141,7 +145,7 @@ export async function commit(root: string, message: string): Promise<void> {
 }
 
 export async function removeWorktree(root: string, worktreePath: string): Promise<void> {
-  await git(root, ['worktree', 'remove', worktreePath]);
+  await git(root, ['worktree', 'remove', '--force', worktreePath]);
 }
 
 export async function runShell(cwd: string, command: string): Promise<CommandResult> {
